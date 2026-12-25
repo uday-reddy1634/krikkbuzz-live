@@ -6,6 +6,7 @@ import {
   FileText,
   Loader2,
   Mic,
+  MicOff,
   Send,
   Sparkles,
   Info,
@@ -18,6 +19,9 @@ import {
   MessageSquare,
   ArrowUpRight,
   RefreshCw,
+  Volume2,
+  VolumeX,
+  Square,
 } from 'lucide-react';
 
 import { useToast } from '../context/ToastContext';
@@ -28,7 +32,50 @@ import {
   MAX_AI_QUESTION_LENGTH,
   SUGGESTED_AI_QUESTIONS,
 } from '../utils/constants';
+// Browser text-to-speech
+function speakText(text, onError) {
+  if (!text || !text.trim()) return;
 
+  if (!('speechSynthesis' in window)) {
+    onError?.('Voice narration is not supported in this browser.');
+    return;
+  }
+
+  try {
+    window.speechSynthesis.cancel();
+
+    const speech = new SpeechSynthesisUtterance(text);
+
+    speech.lang = 'en-IN';
+    speech.rate = 1;
+    speech.pitch = 1;
+    speech.volume = 1;
+
+    const voices = window.speechSynthesis.getVoices();
+
+    const indianVoice = voices.find(
+      (voice) => voice.lang.toLowerCase() === 'en-in'
+    );
+
+    if (indianVoice) {
+      speech.voice = indianVoice;
+    }
+
+    speech.onerror = (event) => {
+      if (
+        event.error !== 'canceled' &&
+        event.error !== 'interrupted'
+      ) {
+        onError?.('Unable to play narration. Try the Listen button.');
+      }
+    };
+
+    window.speechSynthesis.speak(speech);
+
+  } catch {
+    onError?.('Unable to play voice narration.');
+  }
+}
 // Extract response text from the backend
 function extractText(payload, preferredKeys = []) {
   if (typeof payload === 'string') {
@@ -124,7 +171,22 @@ function CopyButton({ text }) {
     </button>
   );
 }
+function ListenButton({ text }) {
+  const toast = useToast();
 
+  return (
+    <button
+      type="button"
+      onClick={() => speakText(text, toast.error)}
+      aria-label="Listen to AI response"
+      className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-500 transition-colors hover:bg-emerald-500/10 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400"
+    >
+      <Volume2 className="h-4 w-4" />
+
+      Listen
+    </button>
+  );
+}
 // Reusable error component
 function ErrorMessage({ message }) {
   if (!message) return null;
@@ -253,7 +315,13 @@ function AiActionCard({
                     </span>
                   )}
 
-                  <CopyButton text={result} />
+                  <div className="flex items-center gap-2">
+
+                    <ListenButton text={result} />
+
+                    <CopyButton text={result} />
+
+                  </div>
                 </div>
               </div>
             ) : (
@@ -307,7 +375,47 @@ function AiActionCard({
 
 export default function AiAssistantPage() {
   const toast = useToast();
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
 
+  const voiceEnabledRef = useRef(false);
+
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  const toggleVoice = () => {
+    if (!('speechSynthesis' in window)) {
+      toast.error('Voice narration is not supported.');
+      return;
+    }
+
+    const enabled = !voiceEnabledRef.current;
+
+    voiceEnabledRef.current = enabled;
+
+    setVoiceEnabled(enabled);
+
+    if (enabled) {
+      speakText('Voice commentary enabled.', toast.error);
+    } else {
+      window.speechSynthesis.cancel();
+      toast.info('Voice commentary disabled.');
+    }
+  };
+
+  const speakIfEnabled = (text) => {
+    if (mountedRef.current && voiceEnabledRef.current) {
+      speakText(text, toast.error);
+    }
+  };
   // Commentary states
   const [commentary, setCommentary] = useState(null);
 
@@ -334,6 +442,24 @@ export default function AiAssistantPage() {
 
   // AI conversation states
   const [question, setQuestion] = useState('');
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
+  useEffect(() => {
+  return () => {
+    const recognition = recognitionRef.current;
+
+    if (recognition) {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      recognition.onstart = null;
+
+      recognition.abort();
+
+      recognitionRef.current = null;
+    }
+  };
+}, []);
 
   const [asking, setAsking] = useState(false);
 
@@ -395,6 +521,7 @@ export default function AiAssistantPage() {
 
       setCommentary(text);
       setCommentaryTime(Date.now());
+      speakIfEnabled(text);
 
       toast.success('AI commentary generated.');
     } catch (err) {
@@ -439,7 +566,7 @@ export default function AiAssistantPage() {
 
       setSummary(text);
       setSummaryTime(Date.now());
-
+      speakIfEnabled(text);
       toast.success('Match summary generated.');
     } catch (err) {
       const msg = getAiErrorMessage(err);
@@ -529,6 +656,7 @@ export default function AiAssistantPage() {
         ...previous,
         assistantEntry,
       ]);
+      speakIfEnabled(answer);
     } catch (err) {
       const msg = getAiErrorMessage(err);
 
@@ -542,7 +670,68 @@ export default function AiAssistantPage() {
       setAsking(false);
     }
   };
+  const handleVoiceQuestion = () => {
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
 
+  if (!SpeechRecognition) {
+    toast.error('Voice input is not supported. Try Chrome.');
+    return;
+  }
+
+  if (recognitionRef.current) {
+    recognitionRef.current.stop();
+    return;
+  }
+
+  window.speechSynthesis?.cancel();
+
+  const recognition = new SpeechRecognition();
+
+  recognition.lang = 'en-IN';
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  recognitionRef.current = recognition;
+
+  recognition.onstart = () => {
+    setListening(true);
+    toast.info('Listening to your question...');
+  };
+
+  recognition.onresult = (event) => {
+    const text = event.results[0][0].transcript;
+
+    setQuestion(text.slice(0, MAX_AI_QUESTION_LENGTH));
+
+    toast.success('Voice question captured.');
+  };
+
+  recognition.onerror = (event) => {
+    setListening(false);
+
+    if (event.error === 'not-allowed') {
+      toast.error('Please allow microphone permission.');
+    } else if (event.error !== 'aborted') {
+      toast.error('Could not recognize your voice.');
+    }
+  };
+
+  recognition.onend = () => {
+    setListening(false);
+    recognitionRef.current = null;
+  };
+
+  try {
+    recognition.start();
+  } catch {
+    recognitionRef.current = null;
+    setListening(false);
+    toast.error('Unable to start microphone.');
+  }
+};
   // Handle form submission
   const handleFormSubmit = (event) => {
     event.preventDefault();
@@ -622,7 +811,68 @@ export default function AiAssistantPage() {
           </div>
         </div>
       </section>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-navy-900">
 
+  <div className="flex items-center gap-3">
+
+    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10">
+
+      <Volume2 className="h-5 w-5 text-emerald-500" />
+
+    </div>
+
+    <div>
+
+      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+        AI Voice Commentary
+      </h2>
+
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        Listen to generated match commentary and AI answers.
+      </p>
+
+    </div>
+
+  </div>
+
+  <div className="flex flex-wrap items-center gap-2">
+
+    <button
+      type="button"
+      aria-pressed={voiceEnabled}
+      onClick={toggleVoice}
+      className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
+        voiceEnabled
+          ? 'bg-emerald-600 text-white'
+          : 'bg-slate-100 text-slate-600 dark:bg-navy-800 dark:text-slate-300'
+      }`}
+    >
+
+      {voiceEnabled ? (
+        <Volume2 className="h-4 w-4" />
+      ) : (
+        <VolumeX className="h-4 w-4" />
+      )}
+
+      {voiceEnabled ? 'Voice On' : 'Voice Off'}
+
+    </button>
+
+    <button
+      type="button"
+      onClick={() => window.speechSynthesis?.cancel()}
+      className="btn-secondary text-xs"
+    >
+
+      <Square className="h-3.5 w-3.5" />
+
+      Stop Audio
+
+    </button>
+
+  </div>
+
+</div>
       {/* AI information */}
       <div className="mb-6 flex items-start gap-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-4">
 
@@ -845,8 +1095,10 @@ export default function AiAssistantPage() {
 
                     {!isUser && (
                       <div className="mt-3 flex justify-end border-t border-slate-200 pt-2 dark:border-slate-700">
-
-                        <CopyButton text={item.text} />
+                        <div className="flex items-center gap-2">
+                          <ListenButton text={item.text} />
+                          <CopyButton text={item.text} />
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1015,7 +1267,25 @@ export default function AiAssistantPage() {
                   />
                 </div>
               </div>
-
+              <button
+  type="button"
+  onClick={handleVoiceQuestion}
+  disabled={isBusy}
+  aria-pressed={listening}
+  aria-label={listening ? 'Stop listening' : 'Ask using voice'}
+  className={`flex shrink-0 items-center justify-center
+    rounded-xl px-3 py-3 transition-colors ${
+      listening
+        ? 'bg-rose-600 text-white animate-pulse'
+        : 'bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20'
+    }`}
+>
+  {listening ? (
+    <MicOff className="h-5 w-5" />
+  ) : (
+    <Mic className="h-5 w-5" />
+  )}
+</button>
               {/* Send button */}
               <button
                 type="submit"

@@ -46,3 +46,247 @@
 .skeleton {
   @apply animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800;
 }
+/* Cricket celebration animations */
+
+.cricket-celebration {
+  animation: cricket-pop 2.2s ease-in-out both;
+}
+
+.cricket-wicket {
+  animation: cricket-shake 2.2s ease-in-out both;
+}
+
+.cricket-six {
+  animation: cricket-six-pop 2.2s ease-in-out both;
+  box-shadow: 0 0 45px rgba(139, 92, 246, 0.6);
+}
+
+.cricket-four {
+  animation: cricket-pop 2.2s ease-in-out both;
+  box-shadow: 0 0 40px rgba(16, 185, 129, 0.6);
+}
+
+@keyframes cricket-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+
+  15% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+
+  30%, 80% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.9);
+  }
+}
+
+@keyframes cricket-shake {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+
+  10% {
+    opacity: 1;
+    transform: translateX(-10px) scale(1.05);
+  }
+
+  15% {
+    transform: translateX(10px);
+  }
+
+  20% {
+    transform: translateX(-8px);
+  }
+
+  25% {
+    transform: translateX(8px);
+  }
+
+  30%, 80% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes cricket-six-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.5);
+  }
+
+  15% {
+    opacity: 1;
+    transform: translateY(-12px) scale(1.15);
+  }
+
+  30%, 80% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-30px) scale(1.1);
+  }
+}
+
+/* Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .cricket-celebration,
+  .cricket-wicket,
+  .cricket-six,
+  .cricket-four {
+    animation: none;
+  }
+}
+/* Animated score updates */
+
+@keyframes scoreUpdate {
+  0% {
+    transform: scale(1);
+  }
+
+  40% {
+    transform: scale(1.12);
+    color: #10b981;
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+.score-update {
+  animation: scoreUpdate 0.45s ease-out;
+}
+
+/* Trophy celebration */
+
+@keyframes trophyCelebrate {
+  0% {
+    transform: scale(0.8) rotate(-12deg);
+    opacity: 0;
+  }
+
+  50% {
+    transform: scale(1.2) rotate(10deg);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.winner-trophy {
+  animation: trophyCelebrate 0.8s ease-out;
+}
+
+/* Winner card animation */
+
+@keyframes winnerReveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.winner-card {
+  animation: winnerReveal 0.6s ease-out;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .score-update,
+  .winner-trophy,
+  .winner-card {
+    animation: none;
+  }
+}
+/* Compact cricket scoreboard */
+
+.compact-scorecard {
+  width: 100%;
+  border-radius: 14px;
+}
+
+.compact-scorecard button {
+  transition: background-color 0.2s ease,
+              color 0.2s ease;
+}
+
+@media (max-width: 480px) {
+  .compact-scorecard {
+    padding: 10px;
+    border-radius: 12px;
+  }
+}
+/* Compact ball celebration */
+
+@keyframes compactBallEnter {
+  from {
+    opacity: 0;
+    transform: translateX(30px) scale(0.9);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.compact-ball-celebration {
+  animation: compactBallEnter 0.25s ease-out;
+}
+
+/* Wicket shake */
+
+@keyframes compactWicketShake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+
+  20%, 60% {
+    transform: translateX(-4px);
+  }
+
+  40%, 80% {
+    transform: translateX(4px);
+  }
+}
+
+.compact-wicket-shake {
+  animation:
+    compactBallEnter 0.25s ease-out,
+    compactWicketShake 0.4s ease-in-out 0.25s;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .compact-ball-celebration,
+  .compact-wicket-shake {
+    animation: none;
+  }
+}

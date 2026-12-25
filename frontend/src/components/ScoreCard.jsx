@@ -1,16 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import confetti from 'canvas-confetti';
 
 import {
-  Flag,
-  RefreshCw,
   Wifi,
   WifiOff,
   Loader2,
-  Activity,
+  RefreshCw,
   Trophy,
-  Target,
-  Clock,
   ChevronDown,
+  Clock,
 } from 'lucide-react';
 
 import {
@@ -20,7 +18,6 @@ import {
   getTeamAbbr,
 } from '../utils/formatters';
 
-// Country codes for dynamic flags
 const TEAM_CODES = {
   india: 'in',
   australia: 'au',
@@ -51,80 +48,26 @@ const TEAM_CODES = {
   'hong kong': 'hk',
   singapore: 'sg',
   malaysia: 'my',
-  italy: 'it',
-  germany: 'de',
-  japan: 'jp',
-  qatar: 'qa',
-  kuwait: 'kw',
-  bahrain: 'bh',
-  'saudi arabia': 'sa',
-  thailand: 'th',
-  indonesia: 'id',
-  china: 'cn',
-  france: 'fr',
-  spain: 'es',
-  portugal: 'pt',
-  belgium: 'be',
-  denmark: 'dk',
-  norway: 'no',
-  sweden: 'se',
-  finland: 'fi',
-  austria: 'at',
-  switzerland: 'ch',
-  greece: 'gr',
-  nigeria: 'ng',
-  tanzania: 'tz',
-  rwanda: 'rw',
-  botswana: 'bw',
-  mozambique: 'mz',
-  malawi: 'mw',
-  ghana: 'gh',
-  sierra_leone: 'sl',
-  'sierra leone': 'sl',
-  fiji: 'fj',
-  samoa: 'ws',
-  vanuatu: 'vu',
   'papua new guinea': 'pg',
-  philippines: 'ph',
-  maldives: 'mv',
-  bhutan: 'bt',
-  myanmar: 'mm',
-  argentina: 'ar',
-  brazil: 'br',
-  mexico: 'mx',
-  chile: 'cl',
-  peru: 'pe',
-  israel: 'il',
-  turkey: 'tr',
-  cyprus: 'cy',
-  malta: 'mt',
-  romania: 'ro',
-  bulgaria: 'bg',
-  hungary: 'hu',
-  croatia: 'hr',
-  serbia: 'rs',
-  estonia: 'ee',
-  czechia: 'cz',
-  'czech republic': 'cz',
-  luxembourg: 'lu',
-  jersey: 'je',
-  guernsey: 'gg',
-  'isle of man': 'im',
-  bermuda: 'bm',
-  'cayman islands': 'ky',
+  sierra_leone: 'sl',
 };
 
-// Automatically resolve country names
-const getTeamFlag = (team) => {
+const flagCache = new Map();
+
+// Resolve flags for country names
+function getTeamFlag(team) {
   const name = String(team || '')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
 
-  let code = TEAM_CODES[name];
+  if (flagCache.has(name)) {
+    return flagCache.get(name);
+  }
 
-  // Support additional countries using ISO country names
-  if (!code && name) {
+  let countryCode = TEAM_CODES[name];
+
+  if (!countryCode && name) {
     try {
       const regionNames = new Intl.DisplayNames(
         ['en'],
@@ -136,150 +79,158 @@ const getTeamFlag = (team) => {
 
       for (let first = 65; first <= 90; first++) {
         for (let second = 65; second <= 90; second++) {
-          const regionCode = String.fromCharCode(
-            first,
-            second
-          );
+          const code = String.fromCharCode(first, second);
 
-          const regionName = regionNames.of(regionCode);
-
-          if (
-            regionName &&
-            regionName.toLowerCase() === name
-          ) {
-            code = regionCode.toLowerCase();
+          if (regionNames.of(code)?.toLowerCase() === name) {
+            countryCode = code.toLowerCase();
             break;
           }
         }
 
-        if (code) break;
+        if (countryCode) break;
       }
     } catch {
-      return null;
+      countryCode = null;
     }
   }
 
-  return code
-    ? `https://flagcdn.com/w160/${code}.png`
+  const flag = countryCode
+    ? `https://flagcdn.com/w80/${countryCode}.png`
     : null;
-};
+
+  flagCache.set(name, flag);
+
+  return flag;
+}
 
 const CONNECTION_META = {
   connected: {
     label: 'Live WS',
     icon: Wifi,
-    classes:
-      'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    color: 'text-emerald-600 dark:text-emerald-400',
   },
+
   connecting: {
     label: 'Connecting',
     icon: Loader2,
-    classes:
-      'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    color: 'text-amber-500',
     spin: true,
   },
+
   reconnecting: {
     label: 'Reconnecting',
     icon: Loader2,
-    classes:
-      'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    color: 'text-amber-500',
     spin: true,
   },
+
   disconnected: {
     label: 'Offline',
     icon: WifiOff,
-    classes:
-      'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400',
+    color: 'text-rose-500',
   },
 };
 
-// Reusable country flag component
+// Compact team flag
 function TeamFlag({ team }) {
-  const [failedFlag, setFailedFlag] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   const flag = getTeamFlag(team);
 
   return (
-    <div className="flex h-14 w-16 items-center justify-center rounded-xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-700 dark:bg-navy-800 sm:h-16 sm:w-20">
-      {flag && failedFlag !== flag ? (
+    <div className="flex h-8 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white p-0.5 dark:border-slate-700 sm:h-9 sm:w-12">
+      {flag && !failed ? (
         <img
           src={flag}
           alt={`${team} flag`}
-          className="h-full w-full rounded-sm object-contain"
-          onError={() => setFailedFlag(flag)}
+          className="h-full w-full object-contain"
+          onError={() => setFailed(true)}
         />
       ) : (
-        <span className="text-sm font-bold text-slate-700 dark:text-slate-200">
-          {getTeamAbbr(team || 'TBD')}
+        <span className="text-xs font-bold text-slate-700">
+          {getTeamAbbr(team)}
         </span>
       )}
     </div>
   );
 }
 
-// Individual team panel
-function TeamPanel({
+// Horizontal team score row
+function TeamRow({
   team,
-  active,
   score,
   overs,
+  active,
   label,
 }) {
   return (
     <div
-      className={`relative flex min-w-0 flex-col items-center rounded-2xl border p-3 text-center transition-all sm:p-5 ${
+      className={`flex min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
         active
-          ? 'border-emerald-500/40 bg-emerald-500/10 shadow-lg shadow-emerald-500/5'
-          : 'border-slate-200 bg-white/60 dark:border-slate-800 dark:bg-navy-900/60'
+          ? 'border-emerald-500/30 bg-emerald-500/10'
+          : 'border-transparent'
       }`}
     >
-      <TeamFlag key={team} team={team} />
+      <div className="flex min-w-0 items-center gap-3">
+        <TeamFlag key={team} team={team} />
 
-      <h3 className="mt-3 break-words text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white sm:text-lg">
-        {team || 'TBD'}
-      </h3>
+        <div className="min-w-0">
+          <h3 className="break-words text-sm font-bold text-slate-900 dark:text-white sm:text-base">
+            {team || 'TBD'}
+          </h3>
 
-      <span
-        className={`mt-2 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
-          active
-            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-            : 'bg-slate-100 text-slate-500 dark:bg-navy-800 dark:text-slate-400'
-        }`}
-      >
-        {label}
-      </span>
+          <span
+            className={`flex items-center gap-1 text-[10px] font-semibold ${
+              active
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {active && (
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
+            )}
 
-      <div
-        className={`mt-3 font-mono text-2xl font-extrabold tracking-tight sm:text-5xl ${
-          active
-            ? 'text-emerald-600 dark:text-emerald-400'
-            : 'text-slate-900 dark:text-white'
-        }`}
-      >
-        {score}
+            {label}
+          </span>
+        </div>
       </div>
 
-      <p className="mt-2 text-xs font-medium text-slate-500 dark:text-slate-400 sm:text-sm">
-        {overs || '—'}
-      </p>
+      <div className="shrink-0 text-right">
+        <div
+          className={`font-mono text-xl font-extrabold tabular-nums sm:text-2xl ${
+            active
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : 'text-slate-900 dark:text-white'
+          }`}
+        >
+          <span
+            key={String(score)}
+            className="score-update inline-block"
+          >
+            {score}
+          </span>
+        </div>
+
+        {overs && (
+          <p className="text-[10px] text-slate-500 dark:text-slate-400 sm:text-xs">
+            {overs}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
 
-// Reusable statistics card
-function StatTile({
-  label,
-  value,
-  highlight = false,
-}) {
+// Compact statistics
+function Stat({ label, value, highlight }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white/70 p-3 text-center dark:border-slate-800 dark:bg-navy-900/70">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 sm:text-xs">
+    <div className="min-w-0 text-center">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
         {label}
       </p>
 
       <p
-        className={`mt-1 font-mono text-xl font-bold ${
+        className={`mt-0.5 font-mono text-sm font-extrabold sm:text-base ${
           highlight
             ? 'text-emerald-600 dark:text-emerald-400'
             : 'text-slate-900 dark:text-white'
@@ -291,45 +242,6 @@ function StatTile({
   );
 }
 
-// Reusable progress bar
-function ProgressBar({
-  label,
-  value,
-  percentage,
-  icon: Icon,
-}) {
-  return (
-    <div className="mt-5">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-          <Icon className="h-4 w-4 text-emerald-500" />
-          {label}
-        </span>
-
-        <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-          {value}
-        </span>
-      </div>
-
-      <div
-        role="progressbar"
-        aria-label={label}
-        aria-valuenow={Math.round(percentage)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-navy-700"
-      >
-        <div
-          className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-400 transition-all duration-500"
-          style={{
-            width: `${percentage}%`,
-          }}
-        />
-      </div>
-    </div>
-  );
-}
-
 export default function ScoreCard({
   match,
   connectionStatus = 'disconnected',
@@ -337,6 +249,45 @@ export default function ScoreCard({
   onReconnect,
   lastUpdated,
 }) {
+  const previousWinner = useRef(null);
+
+  const winnerKey =
+    ['completed', 'finished'].includes(
+      String(match?.status || '').toLowerCase()
+    ) &&
+    /\bwon\b/i.test(match?.result || '')
+      ? `${match.matchId}-${match.matchCycle}-${match.result}`
+      : null;
+
+  // Winner celebration
+  useEffect(() => {
+    const previous = previousWinner.current;
+
+    previousWinner.current = { winnerKey };
+
+    if (
+      !previous ||
+      !winnerKey ||
+      previous.winnerKey === winnerKey
+    ) {
+      return;
+    }
+
+    confetti({
+      particleCount: 120,
+      spread: 80,
+      origin: { y: 0.45 },
+      colors: [
+        '#10b981',
+        '#facc15',
+        '#38bdf8',
+        '#f97316',
+        '#ffffff',
+      ],
+      disableForReducedMotion: true,
+    });
+  }, [winnerKey]);
+
   if (!match) return null;
 
   const {
@@ -352,7 +303,7 @@ export default function ScoreCard({
     overs,
     innings = 1,
     target,
-    totalOvers,
+    totalOvers = 20,
     status,
     lastSeq,
     result,
@@ -362,16 +313,22 @@ export default function ScoreCard({
     status || ''
   ).toLowerCase();
 
-  const isLive = [
-    'live',
-    'in_progress',
-    'ongoing',
-  ].includes(normalizedStatus);
-
   const isCompleted =
-    ['completed', 'finished'].includes(
+    ['completed', 'finished'].includes(normalizedStatus) ||
+    Boolean(result);
+
+  const isLive =
+    ['live', 'in_progress', 'ongoing'].includes(
       normalizedStatus
-    ) || Boolean(result);
+    ) && !isCompleted;
+
+  const hasTarget =
+    target !== null &&
+    target !== undefined &&
+    Number(target) > 0;
+
+  const isChase =
+    Number(innings) === 2 && hasTarget;
 
   const displayOvers = formatOvers(overs, balls);
 
@@ -382,45 +339,34 @@ export default function ScoreCard({
 
   const rrr = getRequiredRunRate(match);
 
-  const hasTarget =
-    target !== undefined &&
-    target !== null &&
-    Number(target) > 0;
+  const totalBalls = Number(totalOvers) * 6;
 
-  const isChase =
-    Number(innings) === 2 && hasTarget;
+  const ballsRemaining = Math.max(
+    0,
+    totalBalls - Number(balls)
+  );
 
   const runsNeeded = hasTarget
     ? Math.max(0, Number(target) - Number(runs))
     : null;
 
-  const totalBalls = Number(totalOvers || 0) * 6;
-
-  const ballsRemaining =
-    totalOvers !== undefined && totalOvers !== null
-      ? Math.max(0, totalBalls - Number(balls))
-      : null;
-
-  const oversProgress =
-    totalBalls > 0
-      ? Math.min(
-          100,
-          Math.max(
-            0,
-            (Number(balls) / totalBalls) * 100
-          )
-        )
-      : 0;
+  const inningsProgress = totalBalls > 0
+    ? Math.min(
+        100,
+        Math.max(0, (Number(balls) / totalBalls) * 100)
+      )
+    : 0;
 
   const chaseProgress = isChase
     ? Math.min(
         100,
-        Math.max(
-          0,
-          (Number(runs) / Number(target)) * 100
-        )
+        Math.max(0, (Number(runs) / Number(target)) * 100)
       )
     : 0;
+
+  const progress = isChase
+    ? chaseProgress
+    : inningsProgress;
 
   const conn =
     CONNECTION_META[connectionStatus] ||
@@ -428,12 +374,12 @@ export default function ScoreCard({
 
   const ConnIcon = conn.icon;
 
-  const getTeamData = (team) => {
-    if (team && team === battingTeam) {
+  function getTeamData(team) {
+    if (team === battingTeam) {
       return {
-        active: isLive && !isCompleted,
+        active: isLive,
         score: `${runs}/${wickets}`,
-        overs: `${displayOvers} / ${totalOvers ?? '—'} overs`,
+        overs: `${displayOvers} / ${totalOvers} ov`,
         label: isCompleted
           ? 'Final Score'
           : 'Batting',
@@ -454,54 +400,50 @@ export default function ScoreCard({
     return {
       active: false,
       score: '—',
-      overs: 'Yet to bat',
-      label: 'Bowling',
+      overs: '',
+      label: 'Yet to bat',
     };
-  };
-
-  const team1Data = getTeamData(team1);
-  const team2Data = getTeamData(team2);
+  }
 
   return (
     <section
-      aria-label="Live match scorecard"
-      className="card relative overflow-hidden bg-gradient-to-br from-white via-slate-50 to-emerald-50/70 p-4 dark:from-navy-800 dark:via-navy-900 dark:to-emerald-950/30 sm:p-6"
+      aria-label="Live match scoreboard"
+      className="compact-scorecard card relative overflow-hidden p-3 sm:p-4"
     >
-      {/* Top gradient accent */}
-      <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-600" />
+      {/* Accent */}
+      <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-emerald-500 to-teal-400" />
 
-      {/* Match header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      {/* Compact header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold uppercase tracking-wide ${
-              isLive && !isCompleted
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-navy-900 dark:text-slate-300'
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+              isCompleted
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                : isLive
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-slate-500/10 text-slate-500'
             }`}
           >
-            {isLive && !isCompleted && (
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
-
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-              </span>
+            {isLive && (
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
             )}
 
             {isCompleted
               ? 'Completed'
               : isLive
-                ? 'Live Match'
+                ? 'Live'
                 : status || 'Scheduled'}
           </span>
 
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            {Number(totalOvers) === 20 ? 'T20' : 'Cricket'}
+            {' · '}
             Innings {innings}
           </span>
         </div>
 
-        {/* Connection controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={
@@ -509,16 +451,13 @@ export default function ScoreCard({
                 ? onReconnect
                 : undefined
             }
-            title={
-              connectionStatus === 'disconnected'
-                ? 'Reconnect WebSocket'
-                : 'WebSocket connection status'
-            }
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${conn.classes}`}
+            className={`flex items-center gap-1 text-[11px] font-semibold ${conn.color}`}
           >
             <ConnIcon
               className={`h-3.5 w-3.5 ${
-                conn.spin ? 'animate-spin' : ''
+                conn.spin
+                  ? 'motion-safe:animate-spin'
+                  : ''
               }`}
             />
 
@@ -529,65 +468,38 @@ export default function ScoreCard({
             <button
               type="button"
               onClick={onRefresh}
-              aria-label="Refresh match"
-              className="rounded-full border border-slate-200 p-2 text-slate-500 transition-colors hover:bg-emerald-500/10 hover:text-emerald-500 dark:border-slate-700 dark:text-slate-400"
+              aria-label="Refresh scoreboard"
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-500/10 hover:text-emerald-500 dark:text-slate-400"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Match information */}
-      <div className="mb-5 mt-5 text-center">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
-          {Number(totalOvers) === 20
-            ? 'T20 Cricket'
-            : 'Cricket'}
-
-          {matchId === 'demo' && ' · Demo Match'}
-        </p>
-
-        <h2 className="mt-1 text-xl font-extrabold text-slate-900 dark:text-white sm:text-2xl">
-          {team1 || 'Team 1'} vs {team2 || 'Team 2'}
-        </h2>
-
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Live Match Centre
-        </p>
-      </div>
-
-      {/* Dynamic teams and country flags */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-4">
-        <TeamPanel
+      {/* Teams */}
+      <div className="mt-3 space-y-1">
+        <TeamRow
           team={team1}
-          {...team1Data}
+          {...getTeamData(team1)}
         />
 
-        <div className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-[10px] font-extrabold text-slate-500 dark:border-slate-700 dark:bg-navy-800 dark:text-slate-400 sm:h-10 sm:w-10 sm:text-xs">
-          VS
-        </div>
-
-        <TeamPanel
+        <TeamRow
           team={team2}
-          {...team2Data}
+          {...getTeamData(team2)}
         />
       </div>
 
-      {/* Match statistics */}
-      <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        <StatTile
-          label="Current RR"
+      {/* Run rate statistics */}
+      <div className="mt-3 grid grid-cols-4 divide-x divide-slate-200 border-y border-slate-200 py-2.5 dark:divide-slate-800 dark:border-slate-800">
+        <Stat
+          label="CRR"
           value={crr}
+          highlight
         />
 
-        <StatTile
-          label="Target"
-          value={hasTarget ? target : '—'}
-        />
-
-        <StatTile
-          label="Required RR"
+        <Stat
+          label="RRR"
           value={
             isChase && !isCompleted
               ? rrr ?? '—'
@@ -596,104 +508,110 @@ export default function ScoreCard({
           highlight
         />
 
-        <StatTile
-          label="Legal Balls"
+        <Stat
+          label="Target"
+          value={hasTarget ? target : '—'}
+        />
+
+        <Stat
+          label="Balls"
           value={balls}
         />
       </div>
 
-      {/* Innings progress */}
-      {totalBalls > 0 && (
-        <ProgressBar
-          label="Innings Progress"
-          value={`${displayOvers} / ${totalOvers} overs`}
-          percentage={oversProgress}
-          icon={Activity}
-        />
-      )}
-
-      {/* Chase progress */}
-      {isChase && (
-        <ProgressBar
-          label="Chase Progress"
-          value={`${runs} / ${target} runs`}
-          percentage={chaseProgress}
-          icon={Target}
-        />
-      )}
-
-      {/* Match result or chase equation */}
+      {/* Compact match result */}
       {result ? (
-        <div className="mt-5 flex items-center justify-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-center text-sm font-bold text-amber-700 dark:text-amber-400">
-          <Trophy className="h-5 w-5 shrink-0" />
+        <div
+          key={`${matchCycle}-${result}`}
+          role="status"
+          className="winner-card mt-3 flex items-center justify-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-center"
+        >
+          {winnerKey && (
+            <span aria-hidden="true">🎉</span>
+          )}
 
-          {result}
+          <Trophy className="winner-trophy h-5 w-5 shrink-0 text-amber-500" />
+
+          <p className="text-sm font-bold text-amber-700 dark:text-amber-400">
+            {result}
+          </p>
+
+          {winnerKey && (
+            <span aria-hidden="true">🎊</span>
+          )}
         </div>
-      ) : isChase && ballsRemaining !== null && !isCompleted ? (
-        <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center">
-          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            {battingTeam} need{' '}
-
-            <span className="font-mono text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
-              {runsNeeded}
-            </span>{' '}
-
-            {runsNeeded === 1 ? 'run' : 'runs'} from{' '}
-
-            <span className="font-mono text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
-              {ballsRemaining}
-            </span>{' '}
-
-            legal{' '}
+      ) : isChase ? (
+        <div className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2">
+          <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+            {battingTeam} need {runsNeeded}{' '}
+            {runsNeeded === 1 ? 'run' : 'runs'} in{' '}
+            {ballsRemaining}{' '}
             {ballsRemaining === 1 ? 'ball' : 'balls'}
           </p>
         </div>
       ) : (
-        <div className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-          <Flag className="h-4 w-4 shrink-0" />
-
-          {battingTeam || 'TBD'}{' '}
-
-          {isLive && !isCompleted
-            ? 'are batting'
-            : '—'}{' '}
-
-          · Innings {innings}
+        <div className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2">
+          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+            {battingTeam || 'TBD'} batting ·{' '}
+            {Math.max(0, 10 - Number(wickets))} wickets remaining
+          </p>
         </div>
       )}
 
-      {/* Technical details */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 dark:border-slate-800">
-        <details className="text-xs text-slate-500 dark:text-slate-400">
-          <summary className="flex cursor-pointer list-none items-center gap-1 font-medium">
-            Match Details
+      {/* Compact progress bar */}
+      <div className="mt-3">
+        <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-slate-500 dark:text-slate-400">
+          <span>
+            {isChase ? 'Chase progress' : 'Innings progress'}
+          </span>
 
+          <span>
+            {isChase
+              ? `${runs}/${target} runs`
+              : `${displayOvers}/${totalOvers} ov`}
+          </span>
+        </div>
+
+        <div
+          role="progressbar"
+          aria-label={
+            isChase
+              ? 'Chase progress'
+              : 'Innings progress'
+          }
+          aria-valuenow={Math.round(progress)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+        >
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-400 transition-all duration-500 motion-reduce:transition-none"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Technical details */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+        <details>
+          <summary className="flex cursor-pointer list-none items-center gap-1">
+            Match Details
             <ChevronDown className="h-3 w-3" />
           </summary>
 
-          <div className="mt-2 space-y-1 font-mono text-[11px]">
-            <p>Match ID: {matchId || '—'}</p>
-
+          <div className="mt-2 space-y-1 font-mono">
+            <p>ID: {matchId || '—'}</p>
             <p>Cycle: #{matchCycle ?? '—'}</p>
-
             <p>Sequence: {lastSeq ?? 0}</p>
+            <p>Source: Simulated cricket match</p>
           </div>
         </details>
 
         {lastUpdated && (
-          <span className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-            <Clock className="h-3.5 w-3.5" />
+          <span className="flex items-center gap-1">
+            <Clock className="h-3 w-3" />
 
-            Updated{' '}
-
-            {new Date(lastUpdated).toLocaleTimeString(
-              [],
-              {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              }
-            )}
+            {new Date(lastUpdated).toLocaleTimeString()}
           </span>
         )}
       </div>
