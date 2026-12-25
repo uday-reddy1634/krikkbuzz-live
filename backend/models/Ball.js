@@ -1,5 +1,33 @@
-
 const mongoose = require("mongoose");
+
+const inningsSummarySchema = new mongoose.Schema({
+    sourceSeq: {
+        type: Number,
+        required: true
+    },
+    matchCycle: {
+        type: Number,
+        required: true
+    },
+    innings: {
+        type: Number,
+        required: true
+    },
+    battingTeam: {
+        type: String,
+        required: true
+    },
+    highlights: {
+        type: [String],
+        required: true
+    },
+    aiGenerated: {
+        type: Boolean,
+        default: false
+    }
+}, {
+    _id: false
+});
 
 const ballSchema = new mongoose.Schema({
     matchId: {
@@ -54,6 +82,18 @@ const ballSchema = new mongoose.Schema({
     commentary: {
         type: String,
         default: ""
+    },
+    aiCommentary: {
+        type: String,
+        default: null
+    },
+    inningsEnded: {
+        type: Boolean,
+        default: false
+    },
+    inningsSummary: {
+        type: inningsSummarySchema,
+        default: null
     }
 }, {
     timestamps: true
@@ -63,10 +103,12 @@ ballSchema.index(
     { matchId: 1, seq: 1 },
     { unique: true }
 );
+
 ballSchema.index({
     matchId: 1,
     matchCycle: 1,
     innings: 1,
     over: 1
 });
+
 module.exports = mongoose.model("Ball", ballSchema);

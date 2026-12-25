@@ -20,6 +20,10 @@ function normalizeMatch(payload) {
   return payload?.match ?? payload?.data ?? payload;
 }
 
+function hasCommentary(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 export function useMatchSocket(
   matchId = DEFAULT_MATCH_ID,
   { includeChat = true } = {}
@@ -47,24 +51,30 @@ export function useMatchSocket(
 
   const matchRef = useRef(null);
   const ballMapRef = useRef(new Map());
+
+  const commentaryUpdatesRef = useRef(new Map());
+
   const chatVersionRef = useRef(0);
   const deletedIdsRef = useRef(new Set());
 
+  // Publish deliveries from the current match cycle
   const publishBalls = useCallback(() => {
     const snapshot = matchRef.current;
 
     if (!snapshot) return;
 
     const currentBalls = [...ballMapRef.current.values()]
-      .filter((ball) =>
-        ball.matchCycle === snapshot.matchCycle &&
-        ball.seq <= snapshot.lastSeq
+      .filter(
+        (ball) =>
+          ball.matchCycle === snapshot.matchCycle &&
+          ball.seq <= snapshot.lastSeq
       )
       .sort((a, b) => a.seq - b.seq);
 
     setBalls(currentBalls);
   }, []);
 
+  // Fetch the latest scoreboard
   const fetchSnapshot = useCallback(async () => {
     const session = sessionRef.current;
 
@@ -91,9 +101,21 @@ export function useMatchSocket(
 
       matchRef.current = nextMatch;
 
+      // Remove deliveries from previous match cycles
       for (const [seq, ball] of ballMapRef.current) {
         if (ball.matchCycle < nextMatch.matchCycle) {
           ballMapRef.current.delete(seq);
+        }
+      }
+
+      // Remove old pending commentary updates
+      for (
+        const [seq, update] of commentaryUpdatesRef.current
+      ) {
+        if (
+          update.matchCycle < nextMatch.matchCycle
+        ) {
+          commentaryUpdatesRef.current.delete(seq);
         }
       }
 
@@ -114,16 +136,40 @@ export function useMatchSocket(
     }
   }, [matchId, publishBalls]);
 
+  // Apply deliveries while maintaining sequence order
   const applyBalls = useCallback((incoming) => {
     const sorted = [...incoming].sort(
       (a, b) => a.seq - b.seq
     );
 
     for (const ball of sorted) {
-      if (!Number.isSafeInteger(ball?.seq)) continue;
+      if (
+        !Number.isSafeInteger(ball?.seq) ||
+        ball.seq <= 0
+      ) {
+        continue;
+      }
 
-      if (ball.seq <= lastSeqRef.current) continue;
+      // Existing deliveries may contain new AI commentary
+      if (ball.seq <= lastSeqRef.current) {
+        const existingBall = ballMapRef.current.get(ball.seq);
 
+        if (
+          existingBall &&
+          existingBall.matchCycle === ball.matchCycle &&
+          hasCommentary(ball.aiCommentary) &&
+          !hasCommentary(existingBall.aiCommentary)
+        ) {
+          ballMapRef.current.set(ball.seq, {
+            ...existingBall,
+            aiCommentary: ball.aiCommentary.trim(),
+          });
+        }
+
+        continue;
+      }
+
+      // Prevent missing sequence numbers
       if (
         lastSeqRef.current > 0 &&
         ball.seq !== lastSeqRef.current + 1
@@ -133,17 +179,86 @@ export function useMatchSocket(
 
       lastSeqRef.current = ball.seq;
 
+      // Apply commentary received before the ball itself
+      const pendingCommentary =
+        commentaryUpdatesRef.current.get(ball.seq);
+
+      let nextBall = ball;
+
+      if (
+        pendingCommentary &&
+        pendingCommentary.matchCycle === ball.matchCycle
+      ) {
+        nextBall = {
+          ...ball,
+          aiCommentary: pendingCommentary.aiCommentary,
+        };
+      }
+
+      commentaryUpdatesRef.current.delete(ball.seq);
+
       if (
         !matchRef.current ||
         ball.matchCycle >= matchRef.current.matchCycle
       ) {
-        ballMapRef.current.set(ball.seq, ball);
+        ballMapRef.current.set(ball.seq, nextBall);
       }
     }
 
     publishBalls();
   }, [publishBalls]);
 
+  // Receive asynchronous AI commentary updates
+  const handleCommentaryEvent = useCallback((update) => {
+    if (
+      !update ||
+      update.matchId !== matchId ||
+      !Number.isSafeInteger(update.seq) ||
+      update.seq <= 0 ||
+      !Number.isSafeInteger(update.matchCycle) ||
+      !hasCommentary(update.aiCommentary)
+    ) {
+      return;
+    }
+
+    const aiCommentary = update.aiCommentary.trim();
+
+    const existingBall = ballMapRef.current.get(update.seq);
+
+    if (existingBall) {
+      if (
+        existingBall.matchCycle !== update.matchCycle
+      ) {
+        return;
+      }
+
+      ballMapRef.current.set(update.seq, {
+        ...existingBall,
+        aiCommentary,
+      });
+
+      publishBalls();
+      return;
+    }
+
+    // Temporarily save commentary if its delivery
+    // has not arrived yet
+    if (update.seq > lastSeqRef.current) {
+      const pending = commentaryUpdatesRef.current;
+
+      if (pending.size >= 512) {
+        const oldestKey = pending.keys().next().value;
+        pending.delete(oldestKey);
+      }
+
+      pending.set(update.seq, {
+        matchCycle: update.matchCycle,
+        aiCommentary,
+      });
+    }
+  }, [matchId, publishBalls]);
+
+  // Recover missing deliveries
   const fetchBalls = useCallback(async (since = 0) => {
     const session = sessionRef.current;
 
@@ -169,8 +284,7 @@ export function useMatchSocket(
     }
   }, [matchId, applyBalls]);
 
-  // Optimized initial loading:
-  // Fetch only the current match cycle.
+  // Fetch only the current match cycle
   const fetchCurrentCycleBalls = useCallback(async () => {
     const session = sessionRef.current;
 
@@ -184,8 +298,9 @@ export function useMatchSocket(
 
       if (session.signal.aborted) return false;
 
-      const list = normalizeList(payload, ['balls', 'data'])
-        .sort((a, b) => a.seq - b.seq);
+      const list = [
+        ...normalizeList(payload, ['balls', 'data'])
+      ].sort((a, b) => a.seq - b.seq);
 
       if (
         list.length === 0 &&
@@ -231,6 +346,7 @@ export function useMatchSocket(
     }
   }, [matchId, applyBalls]);
 
+  // Fetch chat history
   const fetchChat = useCallback(async () => {
     if (!includeChat) return;
 
@@ -293,6 +409,7 @@ export function useMatchSocket(
     }
   }, [matchId, includeChat]);
 
+  // Receive real-time chat messages
   const handleChatEvent = useCallback((msg) => {
     if (!msg) return;
 
@@ -315,6 +432,7 @@ export function useMatchSocket(
     });
   }, []);
 
+  // Receive deleted chat events
   const handleChatDeletedEvent = useCallback((payload) => {
     const id = String(
       payload?.messageId ??
@@ -335,12 +453,12 @@ export function useMatchSocket(
     );
   }, []);
 
+  // Refresh scoreboard, deliveries, commentary and chat
   const refreshAll = useCallback(async () => {
     const session = sessionRef.current;
 
     if (!session || session.signal.aborted) return;
 
-    // Initial loading already handles its own retries.
     if (!initializedRef.current) return;
 
     setLoading(true);
@@ -349,6 +467,7 @@ export function useMatchSocket(
 
     await Promise.all([
       fetchBalls(lastSeqRef.current),
+      fetchCurrentCycleBalls(),
       fetchChat()
     ]);
 
@@ -357,7 +476,12 @@ export function useMatchSocket(
     }
 
     return snapshot;
-  }, [fetchSnapshot, fetchBalls, fetchChat]);
+  }, [
+    fetchSnapshot,
+    fetchBalls,
+    fetchCurrentCycleBalls,
+    fetchChat
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -369,6 +493,7 @@ export function useMatchSocket(
     initializedRef.current = false;
 
     ballMapRef.current.clear();
+    commentaryUpdatesRef.current.clear();
     deletedIdsRef.current.clear();
 
     chatVersionRef.current = 0;
@@ -376,10 +501,14 @@ export function useMatchSocket(
     setMatch(null);
     setBalls([]);
     setMessages([]);
+    setMatches([]);
+
     setLoading(true);
     setChatLoading(includeChat);
     setConnectionStatus('connecting');
     setError(null);
+    setChatError(null);
+    setLastUpdated(null);
 
     let client = null;
     let retryTimer = null;
@@ -389,7 +518,6 @@ export function useMatchSocket(
 
       if (controller.signal.aborted) return;
 
-      // Retry if the backend is temporarily unavailable.
       if (!snapshot) {
         setLoading(false);
         setConnectionStatus('disconnected');
@@ -402,8 +530,6 @@ export function useMatchSocket(
 
       if (controller.signal.aborted) return;
 
-      // Avoid replaying the entire database from sequence 0
-      // if the optimized history request fails.
       if (!historyLoaded) {
         setLoading(false);
         setConnectionStatus('disconnected');
@@ -453,18 +579,30 @@ export function useMatchSocket(
 
           fetchSnapshot();
 
+          // Recover AI commentary generated while disconnected
+          fetchCurrentCycleBalls();
+
           if (includeChat) fetchChat();
         },
 
         onMessage: (frame) => {
           if (controller.signal.aborted || !frame) return;
 
+          // Live delivery
           if (frame.type === 'ball') {
             const ball = frame.data;
 
-            if (!Number.isSafeInteger(ball?.seq)) return;
+            if (
+              !Number.isSafeInteger(ball?.seq) ||
+              ball.seq <= 0
+            ) {
+              return;
+            }
 
-            if (ball.seq <= lastSeqRef.current) return;
+            if (ball.seq <= lastSeqRef.current) {
+              applyBalls([ball]);
+              return;
+            }
 
             if (
               lastSeqRef.current > 0 &&
@@ -476,12 +614,22 @@ export function useMatchSocket(
             }
 
             fetchSnapshot();
+            return;
           }
 
+          // AI commentary update
+          if (frame.type === 'commentary') {
+            handleCommentaryEvent(frame.data);
+            return;
+          }
+
+          // Live chat
           if (frame.type === 'chat' && includeChat) {
             handleChatEvent(frame.data);
+            return;
           }
 
+          // Deleted chat message
           if (frame.type === 'chat_deleted' && includeChat) {
             handleChatDeletedEvent(frame.data);
           }
@@ -514,6 +662,7 @@ export function useMatchSocket(
     fetchCurrentCycleBalls,
     fetchChat,
     applyBalls,
+    handleCommentaryEvent,
     handleChatEvent,
     handleChatDeletedEvent
   ]);

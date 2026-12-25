@@ -92,7 +92,18 @@ export async function apiRequest(path, options = {}) {
               : `Request failed with status ${response.status}.`);
     throw new ApiError(message, response.status, data);
   }
+  // Normalize ball history responses for the frontend
+  if (
+    /^\/api\/matches\/[^/]+\/balls(?:\?|$)/.test(path)
+  ) {
+    if (Array.isArray(data)) {
+      return data;
+    }
 
+    if (data && Array.isArray(data.balls)) {
+      return data.balls;
+    }
+  }
   return data;
 }
 

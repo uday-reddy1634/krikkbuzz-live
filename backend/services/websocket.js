@@ -200,6 +200,7 @@ const sendBall = (socket, ball) => {
 
     const sent = sendMessage(socket, {
         type: "ball",
+        seq: ball.seq,
         data: ball
     });
 
@@ -279,10 +280,35 @@ const broadcastChatDelete = (chatMessage) => {
         }
     });
 };
+// Broadcast AI commentary without duplicating ball events
+const broadcastCommentary = (ball) => {
 
+    if (!wss) return;
+
+    wss.clients.forEach((socket) => {
+
+        if (
+            socket.readyState === WebSocket.OPEN &&
+            socket.matchId === ball.matchId
+        ) {
+
+            sendMessage(socket, {
+                type: "commentary",
+
+                data: {
+                    matchId: ball.matchId,
+                    matchCycle: ball.matchCycle,
+                    seq: ball.seq,
+                    aiCommentary: ball.aiCommentary
+                }
+            });
+        }
+    });
+};
 module.exports = {
     initializeWebSocket,
     broadcastBall,
     broadcastChat,
-    broadcastChatDelete
+    broadcastChatDelete,
+    broadcastCommentary
 };

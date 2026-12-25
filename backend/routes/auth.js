@@ -96,8 +96,21 @@ router.post("/signup", signupLimiter, async (req, res) => {
             role: "fan"
         });
 
+        const token = jwt.sign(
+            {
+                id: user._id,
+                role: user.role
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: "1d",
+                algorithm: "HS256"
+            }
+        );
+
         res.status(201).json({
             message: "Signup successful",
+            token,
             user: {
                 id: user._id,
                 name: user.name,
